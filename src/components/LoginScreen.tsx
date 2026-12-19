@@ -10,6 +10,8 @@ interface LoginScreenProps {
   onRefreshStatus: () => Promise<void>;
 }
 
+const MANOBRISTA_NAMES = ['Diógenes', 'Djean'] as const;
+
 export function LoginScreen({
   authStatus,
   onAuthenticated,
@@ -53,12 +55,16 @@ export function LoginScreen({
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
     setError('');
-    if (role === 'manobrista' && name.trim().length < 2) {
-      setError('Informe seu nome para identificar quem registrou o abastecimento.');
+    if (role === 'manobrista' && !name.trim()) {
+      setError('Selecione seu nome para identificar quem registrou o abastecimento.');
       return;
     }
-    if (role === 'admin' && !password.trim()) {
-      setError('Digite a senha do Administrador para entrar.');
+    if (!password.trim()) {
+      setError(
+        role === 'admin'
+          ? 'Digite a senha do Administrador para entrar.'
+          : 'Digite a senha para entrar.'
+      );
       return;
     }
 
@@ -67,8 +73,11 @@ export function LoginScreen({
       const result = await loginWithPassword({
         role,
         name: name.trim(),
-        ...(role === 'admin' ? { password: password.trim() } : {}),
+        password: password.trim(),
       });
+      if (authStatus.staticMode && role === 'admin' && !authStatus.hasAdminPassword) {
+        await onRefreshStatus();
+      }
       onAuthenticated(result.token, result.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível entrar.');
@@ -100,7 +109,7 @@ export function LoginScreen({
                   Configuração inicial de acesso
                 </h2>
                 <p className="mt-1 text-sm text-slate-600">
-                  Defina a senha do Administrador. Manobristas entram apenas com o nome, sem senha.
+                  Defina a senha do Administrador. A senha dos manobristas pode ser gerenciada depois pelo Adm.
                 </p>
               </div>
 
@@ -170,6 +179,10 @@ export function LoginScreen({
                     type="button"
                     onClick={() => {
                       setRole('manobrista');
+                      if (!MANOBRISTA_NAMES.includes(name as (typeof MANOBRISTA_NAMES)[number])) {
+                        setName('');
+                      }
+                      setPassword('');
                       setError('');
                     }}
                     className={`h-11 rounded-md text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -185,6 +198,7 @@ export function LoginScreen({
                     type="button"
                     onClick={() => {
                       setRole('admin');
+                      setPassword('');
                       setError('');
                     }}
                     className={`h-11 rounded-md text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -206,37 +220,82 @@ export function LoginScreen({
                 >
                   {role === 'manobrista' ? 'Seu nome (obrigatório)' : 'Seu nome (opcional)'}
                 </label>
+                {role === 'manobrista' ? (
+                  <select
+                    id="login-name"
+                    required
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      setError('');
+                    }}
+                    className={`w-full h-11 rounded-lg border border-slate-300 bg-white px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-slate-900 cursor-pointer ${
+                      name ? 'text-slate-900' : 'text-slate-400'
+                    }`}
+                  >
+                    <option value="" disabled>
+                      Selecione seu nome
+                    </option>
+                    {MANOBRISTA_NAMES.map((operatorName) => (
+                      <option
+                        key={operatorName}
+                        value={operatorName}
+                        className="text-slate-900"
+                      >
+                        {operatorName}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    id="login-name"
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Ex.: Administrador"
+                    className="w-full h-11 rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-slate-900"
+                  />
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="login-password"
+                  className="block text-sm font-medium text-slate-700 mb-1.5"
+                >
+                  {role === 'admin'
+                    ? authStatus.staticMode && !authStatus.hasAdminPassword
+                      ? 'Crie a senha de Administrador (primeiro acesso)'
+                      : 'Senha de Administrador'
+                    : 'Senha de acesso'}
+                </label>
                 <input
-                  id="login-name"
-                  type="text"
-                  required={role === 'manobrista'}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={role === 'manobrista' ? 'Ex.: João Silva' : 'Ex.: Administrador'}
+                  id="login-password"
+                  type="password"
+                  required
+                  minLength={
+                    role === 'admin' && authStatus.staticMode && !authStatus.hasAdminPassword
+                      ? 4
+                      : undefined
+                  }
+                  autoComplete={
+                    role === 'admin' && authStatus.staticMode && !authStatus.hasAdminPassword
+                      ? 'new-password'
+                      : 'current-password'
+                  }
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setError('');
+                  }}
+                  placeholder={
+                    role === 'admin' && authStatus.staticMode && !authStatus.hasAdminPassword
+                      ? 'Mínimo 4 caracteres'
+                      : 'Digite sua senha'
+                  }
                   className="w-full h-11 rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-slate-900"
                 />
               </div>
-
-              {role === 'admin' && (
-                <div>
-                  <label
-                    htmlFor="login-password"
-                    className="block text-sm font-medium text-slate-700 mb-1.5"
-                  >
-                    Senha de Administrador
-                  </label>
-                  <input
-                    id="login-password"
-                    type="password"
-                    required
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Digite sua senha"
-                    className="w-full h-11 rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-slate-900"
-                  />
-                </div>
-              )}
 
               {error && (
                 <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2.5">
@@ -249,14 +308,20 @@ export function LoginScreen({
                 disabled={submitting}
                 className="w-full h-12 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition-colors flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
               >
-                {submitting ? 'Verificando...' : `Entrar como ${role === 'admin' ? 'Adm' : 'Manobrista'}`}
+                {submitting
+                  ? 'Verificando...'
+                  : role === 'admin' && authStatus.staticMode && !authStatus.hasAdminPassword
+                    ? 'Criar senha e entrar como Adm'
+                    : `Entrar como ${role === 'admin' ? 'Adm' : 'Manobrista'}`}
               </button>
             </form>
           )}
         </div>
 
         <p className="mt-6 text-center text-xs text-slate-500">
-          19 veículos da frota cadastrados · Leitura automática de KM e litragem
+          {authStatus.staticMode
+            ? '19 veículos cadastrados · Modo navegador (dados salvos neste aparelho)'
+            : '19 veículos da frota cadastrados · Leitura automática de KM e litragem'}
         </p>
       </div>
     </div>

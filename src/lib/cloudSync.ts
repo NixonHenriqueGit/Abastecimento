@@ -1,6 +1,7 @@
 import type { User } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getCountFromServer,
   getDoc,
@@ -349,5 +350,174 @@ export async function updateCloudRecordObservation(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function upsertPlateToFirestore(
+  user: User,
+  rawPlate: string
+): Promise<boolean> {
+  const isAdminVerified = await ensureAdminProfile(user);
+  if (!isAdminVerified) return false;
+  const plate = normalizePlate(rawPlate);
+  if (!PLATE_REGEX.test(plate) || !ID_REGEX.test(plate)) return false;
+
+  const plateRef = doc(db, 'plates', plate);
+  try {
+    const snap = await getDoc(plateRef);
+    if (snap.exists()) {
+      await updateDoc(plateRef, {
+        active: true,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(plateRef, {
+        plate,
+        active: true,
+        ownerId: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `plates/${plate}`);
+  }
+}
+
+export async function deletePlateFromFirestore(
+  user: User,
+  rawPlate: string
+): Promise<boolean> {
+  const isAdminVerified = await ensureAdminProfile(user);
+  if (!isAdminVerified) return false;
+  const plate = normalizePlate(rawPlate);
+  if (!PLATE_REGEX.test(plate) || !ID_REGEX.test(plate)) return false;
+
+  try {
+    await deleteDoc(doc(db, 'plates', plate));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `plates/${plate}`);
+  }
+}
+
+export async function upsertRecordToFirestore(
+  user: User,
+  record: FuelRecord
+): Promise<boolean> {
+  const isAdminVerified = await ensureAdminProfile(user);
+  if (!isAdminVerified) return false;
+
+  const recordId = sanitizeId(record.id);
+  const plate = normalizePlate(record.plate);
+  const code = record.code.trim().toUpperCase().slice(0, MAX_CODE_LEN);
+
+  if (
+    !recordId ||
+    !ID_REGEX.test(recordId) ||
+    !PLATE_REGEX.test(plate) ||
+    !CODE_REGEX.test(code) ||
+    code.length < 3 ||
+    record.litersTyped <= 0 ||
+    record.litersTyped > 10000 ||
+    record.kmTyped < 0 ||
+    record.kmTyped > 9999999
+  ) {
+    return false;
+  }
+
+  const plateRef = doc(db, 'plates', plate);
+  const recordRef = doc(db, 'records', recordId);
+
+  const mutablePayload: Record<string, unknown> = {
+    driverName: clampString(record.driverName, MAX_NAME_LEN, 'Não informado'),
+    operatorName: clampString(record.operatorName, MAX_NAME_LEN, 'Operador'),
+    operatorRole: record.operatorRole === 'admin' ? 'admin' : 'manobrista',
+    recordedAtIso: clampString(record.createdAt, MAX_ISO_LEN, new Date().toISOString()),
+    kmTyped: Number(record.kmTyped),
+    kmStatus: record.kmStatus,
+    litersTyped: Number(record.litersTyped),
+    litersStatus: record.litersStatus,
+    kmBelowPrevious: Boolean(record.kmBelowPrevious),
+    overallStatus: record.overallStatus,
+    observation: (record.observation || '').trim().slice(0, MAX_OBS_LEN),
+    hasKmPhoto: Boolean(record.hasKmPhoto),
+    hasLitersPhoto: Boolean(record.hasLitersPhoto),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (record.startTime && TIME_REGEX.test(record.startTime)) {
+    mutablePayload.startTime = record.startTime;
+  }
+  if (record.endTime && TIME_REGEX.test(record.endTime)) {
+    mutablePayload.endTime = record.endTime;
+  }
+  if (
+    typeof record.kmDetected === 'number' &&
+    Number.isFinite(record.kmDetected) &&
+    record.kmDetected >= 0 &&
+    record.kmDetected <= 9999999
+  ) {
+    mutablePayload.kmDetected = record.kmDetected;
+  }
+  if (
+    typeof record.litersDetected === 'number' &&
+    Number.isFinite(record.litersDetected) &&
+    record.litersDetected >= 0 &&
+    record.litersDetected <= 10000
+  ) {
+    mutablePayload.litersDetected = record.litersDetected;
+  }
+
+  try {
+    const [plateSnap, recordSnap] = await Promise.all([
+      getDoc(plateRef),
+      getDoc(recordRef),
+    ]);
+    const batch = writeBatch(db);
+    // Ensure parent plate exists in the same atomic batch (required by existsAfter rule)
+    if (!plateSnap.exists()) {
+      batch.set(plateRef, {
+        plate,
+        active: true,
+        ownerId: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    if (recordSnap.exists()) {
+      batch.update(recordRef, mutablePayload);
+    } else {
+      batch.set(recordRef, {
+        id: recordId,
+        code,
+        plate,
+        ownerId: user.uid,
+        createdAt: serverTimestamp(),
+        ...mutablePayload,
+      });
+    }
+    await batch.commit();
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `records/${recordId}`);
+  }
+}
+
+export async function deleteRecordFromFirestore(
+  user: User,
+  recordId: string
+): Promise<boolean> {
+  const isAdminVerified = await ensureAdminProfile(user);
+  if (!isAdminVerified) return false;
+  const safeId = sanitizeId(recordId);
+  if (!safeId || !ID_REGEX.test(safeId)) return false;
+
+  try {
+    await deleteDoc(doc(db, 'records', safeId));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `records/${safeId}`);
   }
 }

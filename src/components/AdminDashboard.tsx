@@ -101,6 +101,7 @@ export function AdminDashboard({
 
   // Password management
   const [newAdminPwd, setNewAdminPwd] = useState('');
+  const [newManobristaPwd, setNewManobristaPwd] = useState('');
   const [pwdMessage, setPwdMessage] = useState('');
   const [pwdError, setPwdError] = useState('');
 
@@ -232,6 +233,23 @@ export function AdminDashboard({
       await changeRolePassword({ targetRole: 'admin', newPassword: value });
       setNewAdminPwd('');
       setPwdMessage('Senha de Administrador atualizada.');
+    } catch (err) {
+      setPwdError(err instanceof Error ? err.message : 'Erro ao alterar senha.');
+    }
+  }
+
+  async function handleUpdateManobristaPassword() {
+    setPwdError('');
+    setPwdMessage('');
+    const value = newManobristaPwd.trim();
+    if (value.length < 4) {
+      setPwdError('A senha deve ter pelo menos 4 caracteres.');
+      return;
+    }
+    try {
+      await changeRolePassword({ targetRole: 'manobrista', newPassword: value });
+      setNewManobristaPwd('');
+      setPwdMessage('Senha dos manobristas (Diógenes e Djean) atualizada.');
     } catch (err) {
       setPwdError(err instanceof Error ? err.message : 'Erro ao alterar senha.');
     }
@@ -724,14 +742,48 @@ export function AdminDashboard({
         <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-5 max-w-xl">
           <div>
             <h2 className="font-display text-base font-semibold text-slate-900">
-              Senha do Administrador
+              Senhas de acesso
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Atualize a senha de entrada do Adm. Manobristas entram apenas informando o nome, sem senha.
+              Atualize a senha do Adm e a senha compartilhada dos manobristas (Diógenes e Djean).
             </p>
           </div>
 
-          <div className="space-y-4">
+          <div className="space-y-5">
+            <div className="space-y-2">
+              <label
+                htmlFor="change-manobrista-pwd"
+                className="block text-sm font-medium text-slate-700"
+              >
+                Nova senha dos Manobristas (Diógenes e Djean)
+              </label>
+              {authStatus.envControlled.manobrista ? (
+                <p className="text-xs text-slate-500">
+                  Controlada pela variável de ambiente MANOBRISTA_PASSCODE.
+                </p>
+              ) : (
+                <div className="flex gap-2">
+                  <input
+                    id="change-manobrista-pwd"
+                    type="password"
+                    minLength={4}
+                    value={newManobristaPwd}
+                    onChange={(e) => setNewManobristaPwd(e.target.value)}
+                    placeholder="Mínimo 4 caracteres"
+                    className="flex-1 h-11 rounded-lg border border-slate-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleUpdateManobristaPassword}
+                    className="h-11 px-4 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Atualizar
+                  </button>
+                </div>
+              )}
+            </div>
+
             <div className="space-y-2">
               <label
                 htmlFor="change-admin-pwd"

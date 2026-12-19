@@ -663,12 +663,37 @@ app.post('/api/auth/login', async (req, res) => {
   }
 
   if (role === 'manobrista') {
-    if (nameRaw.length < 2) {
+    const allowedOperators = new Set(['Diógenes', 'Djean']);
+    if (!allowedOperators.has(nameRaw)) {
       res.status(400).json({
-        error: 'Informe seu nome para entrar como Manobrista.',
+        error: 'Selecione um manobrista válido (Diógenes ou Djean).',
       });
       return;
     }
+
+    if (!password) {
+      res.status(400).json({ error: 'Digite a senha de acesso.' });
+      return;
+    }
+
+    let ok = false;
+    const envCode = envManobristaPasscode();
+    if (envCode) {
+      ok = timingSafeStringEqual(password, envCode);
+    } else if (store.auth.manobristaHash) {
+      ok = await verifyPasswordHash(password, store.auth.manobristaHash);
+    } else {
+      res.status(403).json({
+        error: 'A senha dos manobristas ainda não foi configurada pelo Administrador.',
+      });
+      return;
+    }
+
+    if (!ok) {
+      res.status(401).json({ error: 'Senha incorreta.' });
+      return;
+    }
+
     const user: AuthUser = {
       id: `manobrista-${crypto.randomUUID().slice(0, 8)}`,
       name: nameRaw,
