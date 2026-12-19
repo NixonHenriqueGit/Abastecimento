@@ -38,7 +38,42 @@ interface LocalStoreData {
   plates: string[];
   sequence: number;
   records: FuelRecord[];
+  seededV1?: boolean;
 }
+
+const INITIAL_SEED_RECORD: FuelRecord = {
+  id: '0594af34-5bf4-4d45-8bd3-6465a45226aa',
+  code: 'AB-0001',
+  createdAt: '2026-12-19T14:26:40.002Z',
+  plate: 'RLT5J54',
+  driverName: 'Não informado',
+  operatorName: 'Envio por fotos',
+  operatorRole: 'admin',
+  startTime: null,
+  endTime: null,
+  kmTyped: 707827,
+  kmDetected: 707827,
+  kmRawText: '707827,2 km',
+  kmConfidence: 'high',
+  kmNotes: 'Hodômetro total identificado (ignorado parcial 3382,0 T1 e decimal ,2).',
+  kmDiff: 0,
+  kmStatus: 'match',
+  litersTyped: 166.1,
+  litersDetected: 166.1,
+  litersRawText: '166,1 L',
+  litersConfidence: 'medium',
+  litersNotes:
+    'Medidor mecânico Bremen: 166 L inteiros e tambor decimal próximo de 0,1 L (conferir visor por desgaste do acrílico).',
+  litersDiff: 0,
+  litersStatus: 'match',
+  previousKm: null,
+  kmBelowPrevious: false,
+  overallStatus: 'conferido',
+  observation:
+    'Registrado pelas 3 fotos enviadas (placa RLT5J54 confirmada na foto frontal). Falta apenas informar o nome do motorista e confirmar o décimo de litro (166,1 L vs 166,0 L).',
+  hasKmPhoto: true,
+  hasLitersPhoto: true,
+};
 
 // Initial salted PBKDF2-SHA256 hash for operator access (no plaintext credential in code).
 // Note: client-side password checks run in the browser on static hosting (GitHub Pages).
@@ -134,8 +169,9 @@ function defaultStore(): LocalStoreData {
       manobristaHash: { ...DEFAULT_MANOBRISTA_HASH },
     },
     plates: [...DEFAULT_PLATES].sort(),
-    sequence: 0,
-    records: [],
+    sequence: 1,
+    records: [{ ...INITIAL_SEED_RECORD }],
+    seededV1: true,
   };
 }
 
@@ -148,7 +184,15 @@ function loadStore(): LocalStoreData {
       return initial;
     }
     const parsed = JSON.parse(raw) as Partial<LocalStoreData>;
-    return {
+    const existingRecords = Array.isArray(parsed.records) ? parsed.records : [];
+    const existingSeq =
+      typeof parsed.sequence === 'number' && parsed.sequence >= 0
+        ? parsed.sequence
+        : 0;
+    const shouldSeedInitial =
+      !parsed.seededV1 && existingSeq === 0 && existingRecords.length === 0;
+
+    const store: LocalStoreData = {
       auth: {
         adminHash: parsed.auth?.adminHash ?? null,
         manobristaHash: parsed.auth?.manobristaHash ?? { ...DEFAULT_MANOBRISTA_HASH },
@@ -157,9 +201,15 @@ function loadStore(): LocalStoreData {
         Array.isArray(parsed.plates) && parsed.plates.length > 0
           ? [...new Set(parsed.plates.map((p) => normalizePlate(String(p))).filter(isValidPlate))].sort()
           : [...DEFAULT_PLATES].sort(),
-      sequence: typeof parsed.sequence === 'number' && parsed.sequence >= 0 ? parsed.sequence : 0,
-      records: Array.isArray(parsed.records) ? parsed.records : [],
+      sequence: shouldSeedInitial ? 1 : existingSeq,
+      records: shouldSeedInitial ? [{ ...INITIAL_SEED_RECORD }] : existingRecords,
+      seededV1: true,
     };
+
+    if (shouldSeedInitial || !parsed.seededV1) {
+      saveStore(store);
+    }
+    return store;
   } catch {
     return defaultStore();
   }
@@ -595,7 +645,31 @@ export async function localFetchProtectedPhotoDataUrl(
   kind: 'km' | 'liters'
 ): Promise<string | null> {
   requireLocalAuth();
-  return readPhoto(`${recordId}:${kind}`);
+  const stored = await readPhoto(`${recordId}:${kind}`);
+  if (stored) return stored;
+
+  if (recordId === INITIAL_SEED_RECORD.id) {
+    try {
+      const base = import.meta.env.BASE_URL || '/';
+      const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+      const assetPath = `${normalizedBase}seed/ab-0001-${kind === 'km' ? 'km' : 'liters'}.jpg`;
+      const res = await fetch(assetPath);
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      return await new Promise<string | null>((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          resolve(typeof reader.result === 'string' ? reader.result : null);
+        };
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 export async function localFetchWhatsAppStatus(): Promise<{
