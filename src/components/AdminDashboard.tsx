@@ -27,6 +27,7 @@ import type {
   OverallStatus,
   RecordsSummary,
 } from '../types.ts';
+import { CloudDatabasePanel } from './CloudDatabasePanel.tsx';
 import { PlateBadge } from './PlateBadge.tsx';
 
 interface AdminDashboardProps {
@@ -42,7 +43,7 @@ interface AdminDashboardProps {
   onStartNewRefuel: () => void;
 }
 
-type AdminSection = 'historico' | 'placas' | 'senhas';
+type AdminSection = 'historico' | 'placas' | 'banco' | 'senhas';
 
 function OverallText({ status }: { status: OverallStatus }) {
   if (status === 'conferido') {
@@ -268,7 +269,7 @@ export function AdminDashboard({
 
       {/* Admin sub-tabs */}
       {isAdmin && (
-        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg w-fit">
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg w-fit max-w-full overflow-x-auto">
           <button
             type="button"
             onClick={() => setSection('historico')}
@@ -290,6 +291,17 @@ export function AdminDashboard({
             }`}
           >
             Placas ({plates.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSection('banco')}
+            className={`px-3.5 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              section === 'banco'
+                ? 'bg-white text-slate-900'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Banco de dados
           </button>
           <button
             type="button"
@@ -766,6 +778,11 @@ export function AdminDashboard({
             </p>
           )}
         </section>
+      )}
+
+      {/* CLOUD DATABASE SECTION */}
+      {isAdmin && section === 'banco' && (
+        <CloudDatabasePanel plates={plates} records={records} />
       )}
     </div>
   );
