@@ -8,6 +8,7 @@ const rootDir = import.meta.dirname;
 
 export default defineConfig(() => {
   return {
+    base: process.env.GITHUB_PAGES_BASE || '/',
     plugins: [
       react(),
       tailwindcss(),

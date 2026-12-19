@@ -17,6 +17,15 @@ export function getAuthToken(): string | null {
   return authToken;
 }
 
+const API_BASE = ((import.meta.env.VITE_AI_API_URL as string | undefined) || '')
+  .trim()
+  .replace(/\/+$/, '');
+
+function resolveApiUrl(url: string): string {
+  if (!API_BASE) return url;
+  return `${API_BASE}${url.startsWith('/') ? url : `/${url}`}`;
+}
+
 async function apiRequest<T>(
   url: string,
   options: RequestInit = {}
@@ -29,7 +38,7 @@ async function apiRequest<T>(
     headers.set('Authorization', `Bearer ${authToken}`);
   }
 
-  const response = await fetch(url, { ...options, headers });
+  const response = await fetch(resolveApiUrl(url), { ...options, headers });
   const contentType = response.headers.get('content-type') || '';
 
   if (!response.ok) {
@@ -156,7 +165,7 @@ export async function fetchProtectedPhotoDataUrl(
     headers.set('Authorization', `Bearer ${authToken}`);
   }
   const response = await fetch(
-    `/api/records/${encodeURIComponent(recordId)}/photo/${kind}`,
+    resolveApiUrl(`/api/records/${encodeURIComponent(recordId)}/photo/${kind}`),
     { headers }
   );
   if (!response.ok) return null;
