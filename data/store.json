@@ -1,0 +1,70 @@
+{
+  "auth": {
+    "adminHash": {
+      "salt": "4f61bdc33afda6ed01c1afda82ecded6",
+      "hash": "f6efdfc698dd7f9838ee5ad51b4f73e608c8313f204d2544fa921f4d768198c6b48a39112c5f83e59b540af6bde0c1b53feacff2a6eb9b83a69974e5d3b3d8b2"
+    },
+    "manobristaHash": {
+      "salt": "fc1e654d05b8fd3222b8786517179511",
+      "hash": "f9d7bab87e8eb896b53d6d9a1f774de8fc703130f00d65131807d528b495a3a2d32a85bc089ec9b11a538304b14342171176e791a430043e788009d4407253c6"
+    },
+    "configuredAt": "2026-12-19T14:24:13.221Z"
+  },
+  "plates": [
+    "NPR2601",
+    "OXO0532",
+    "OXO0542",
+    "OXO0552",
+    "OXO0782",
+    "QFG1259",
+    "QSK7D92",
+    "RLR8G79",
+    "RLT5J44",
+    "RLT5J54",
+    "RLU3F59",
+    "RLU4H49",
+    "RLW0C17",
+    "SLB3J76",
+    "SLB4A26",
+    "SLB4A56",
+    "TOU7F39",
+    "TOZ8B20",
+    "TOZ8B50"
+  ],
+  "sequence": 1,
+  "records": [
+    {
+      "id": "0594af34-5bf4-4d45-8bd3-6465a45226aa",
+      "code": "AB-0001",
+      "createdAt": "2026-12-19T14:26:40.002Z",
+      "plate": "RLT5J54",
+      "driverName": "Não informado",
+      "operatorName": "Envio por fotos",
+      "operatorRole": "admin",
+      "kmTyped": 707827,
+      "kmDetected": 707827,
+      "kmRawText": "707827,2 km",
+      "kmConfidence": "high",
+      "kmNotes": "Hodômetro total identificado (ignorado parcial 3382,0 T1 e decimal ,2).",
+      "kmDiff": 0,
+      "kmStatus": "match",
+      "litersTyped": 166.1,
+      "litersDetected": 166.1,
+      "litersRawText": "166,1 L",
+      "litersConfidence": "medium",
+      "litersNotes": "Medidor mecânico Bremen: 166 L inteiros e tambor decimal próximo de 0,1 L (conferir visor por desgaste do acrílico).",
+      "litersDiff": 0,
+      "litersStatus": "match",
+      "previousKm": null,
+      "kmBelowPrevious": false,
+      "overallStatus": "conferido",
+      "observation": "Registrado pelas 3 fotos enviadas (placa RLT5J54 confirmada na foto frontal). Falta apenas informar o nome do motorista e confirmar o décimo de litro (166,1 L vs 166,0 L).",
+      "hasKmPhoto": true,
+      "hasLitersPhoto": true,
+      "kmPhotoFile": "fd21dfd2-0fa3-4320-8d93-f76c3876ee9c.jpg",
+      "kmPhotoMime": "image/jpeg",
+      "litersPhotoFile": "3f9ce3ac-d082-450c-931a-46b9db7c68e8.jpg",
+      "litersPhotoMime": "image/jpeg"
+    }
+  ]
+}
