@@ -39,6 +39,7 @@ interface LocalStoreData {
   sequence: number;
   records: FuelRecord[];
   seededV1?: boolean;
+  seededPlateV2?: boolean;
 }
 
 const INITIAL_SEED_RECORD: FuelRecord = {
@@ -73,6 +74,7 @@ const INITIAL_SEED_RECORD: FuelRecord = {
     'Registrado pelas 3 fotos enviadas (placa RLT5J54 confirmada na foto frontal). Falta apenas informar o nome do motorista e confirmar o décimo de litro (166,1 L vs 166,0 L).',
   hasKmPhoto: true,
   hasLitersPhoto: true,
+  hasPlatePhoto: true,
 };
 
 // Initial salted PBKDF2-SHA256 hash for operator access (no plaintext credential in code).
@@ -172,6 +174,7 @@ function defaultStore(): LocalStoreData {
     sequence: 1,
     records: [{ ...INITIAL_SEED_RECORD }],
     seededV1: true,
+    seededPlateV2: true,
   };
 }
 
@@ -192,6 +195,17 @@ function loadStore(): LocalStoreData {
     const shouldSeedInitial =
       !parsed.seededV1 && existingSeq === 0 && existingRecords.length === 0;
 
+    let records = shouldSeedInitial ? [{ ...INITIAL_SEED_RECORD }] : existingRecords;
+    let migratedSeededPlate = false;
+    if (!parsed.seededPlateV2) {
+      records = records.map((rec) =>
+        rec.id === INITIAL_SEED_RECORD.id && !rec.hasPlatePhoto
+          ? { ...rec, hasPlatePhoto: true }
+          : rec
+      );
+      migratedSeededPlate = true;
+    }
+
     const store: LocalStoreData = {
       auth: {
         adminHash: parsed.auth?.adminHash ?? null,
@@ -202,11 +216,12 @@ function loadStore(): LocalStoreData {
           ? [...new Set(parsed.plates.map((p) => normalizePlate(String(p))).filter(isValidPlate))].sort()
           : [...DEFAULT_PLATES].sort(),
       sequence: shouldSeedInitial ? 1 : existingSeq,
-      records: shouldSeedInitial ? [{ ...INITIAL_SEED_RECORD }] : existingRecords,
+      records,
       seededV1: true,
+      seededPlateV2: true,
     };
 
-    if (shouldSeedInitial || !parsed.seededV1) {
+    if (shouldSeedInitial || !parsed.seededV1 || migratedSeededPlate) {
       saveStore(store);
     }
     return store;
@@ -279,6 +294,7 @@ async function removePhotos(recordId: string): Promise<void> {
       const store = tx.objectStore(PHOTO_STORE_NAME);
       store.delete(`${recordId}:km`);
       store.delete(`${recordId}:liters`);
+      store.delete(`${recordId}:plate`);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
@@ -534,6 +550,7 @@ export async function localCreateRecord(payload: {
   litersTyped: number;
   kmPhoto: string;
   litersPhoto: string;
+  platePhoto: string;
   kmOcr: OcrReading | null;
   litersOcr: OcrReading | null;
   observation: string;
@@ -553,6 +570,9 @@ export async function localCreateRecord(payload: {
   if (!Number.isFinite(payload.litersTyped) || payload.litersTyped <= 0) {
     throw new Error('Litragem digitada inválida.');
   }
+  if (!payload.platePhoto) {
+    throw new Error('Anexe ou tire a foto da placa do veículo.');
+  }
 
   const store = loadStore();
   const summaryBefore = computeSummary(store.records);
@@ -563,6 +583,9 @@ export async function localCreateRecord(payload: {
   const nextSeq = store.sequence + 1;
   const code = `AB-${String(nextSeq).padStart(4, '0')}`;
 
+  const hasPlatePhoto = payload.platePhoto
+    ? await savePhoto(`${id}:plate`, payload.platePhoto)
+    : false;
   const hasKmPhoto = payload.kmPhoto
     ? await savePhoto(`${id}:km`, payload.kmPhoto)
     : false;
@@ -614,6 +637,7 @@ export async function localCreateRecord(payload: {
     observation: payload.observation.trim().slice(0, 300),
     hasKmPhoto,
     hasLitersPhoto,
+    hasPlatePhoto,
   };
 
   store.sequence = nextSeq;
@@ -642,7 +666,7 @@ export async function localDeleteRecord(
 
 export async function localFetchProtectedPhotoDataUrl(
   recordId: string,
-  kind: 'km' | 'liters'
+  kind: 'km' | 'liters' | 'plate'
 ): Promise<string | null> {
   requireLocalAuth();
   const stored = await readPhoto(`${recordId}:${kind}`);
@@ -652,7 +676,8 @@ export async function localFetchProtectedPhotoDataUrl(
     try {
       const base = import.meta.env.BASE_URL || '/';
       const normalizedBase = base.endsWith('/') ? base : `${base}/`;
-      const assetPath = `${normalizedBase}seed/ab-0001-${kind === 'km' ? 'km' : 'liters'}.jpg`;
+      const suffix = kind === 'km' ? 'km' : kind === 'liters' ? 'liters' : 'plate';
+      const assetPath = `${normalizedBase}seed/ab-0001-${suffix}.jpg`;
       const res = await fetch(assetPath);
       if (!res.ok) return null;
       const blob = await res.blob();

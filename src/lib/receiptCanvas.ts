@@ -103,43 +103,19 @@ function drawImageCover(
   ctx.restore();
 }
 
-function wrapText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-  maxLines = 2
-): string[] {
-  const words = text.split(/\s+/);
-  const lines: string[] = [];
-  let current = '';
-
-  for (const word of words) {
-    const test = current ? `${current} ${word}` : word;
-    if (ctx.measureText(test).width <= maxWidth) {
-      current = test;
-    } else {
-      if (current) lines.push(current);
-      current = word;
-      if (lines.length === maxLines - 1) break;
-    }
-  }
-  if (current) lines.push(current);
-  return lines.slice(0, maxLines);
-}
-
 /**
  * Generates a high-resolution shareable PNG receipt ("Print do Registro")
- * containing both photos, typed vs. photo-read comparison, and metadata.
+ * containing all 3 photos (plate, KM, liters), typed vs. photo-read comparison, and metadata.
  */
 export async function generateReceiptPng(
   record: FuelRecord,
   kmPhotoUrl: string | null,
-  litersPhotoUrl: string | null
+  litersPhotoUrl: string | null,
+  platePhotoUrl: string | null = null
 ): Promise<string> {
   const W = 1080;
-  const hasObs = Boolean(record.observation);
   const hasPrevAlert = record.kmBelowPrevious && record.previousKm !== null;
-  const H = 1258 + (hasObs ? 88 : 0) + (hasPrevAlert ? 56 : 0);
+  const H = 1156 + (hasPrevAlert ? 70 : 0);
 
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -147,7 +123,8 @@ export async function generateReceiptPng(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas não disponível.');
 
-  const [kmImg, litersImg] = await Promise.all([
+  const [plateImg, kmImg, litersImg] = await Promise.all([
+    platePhotoUrl ? loadImage(platePhotoUrl) : Promise.resolve(null),
     kmPhotoUrl ? loadImage(kmPhotoUrl) : Promise.resolve(null),
     litersPhotoUrl ? loadImage(litersPhotoUrl) : Promise.resolve(null),
   ]);
@@ -157,104 +134,108 @@ export async function generateReceiptPng(
   ctx.fillRect(0, 0, W, H);
 
   // Outer card
-  const pad = 40;
+  const pad = 24;
   ctx.fillStyle = '#FFFFFF';
-  drawRoundedRect(ctx, pad, pad, W - pad * 2, H - pad * 2, 24);
+  drawRoundedRect(ctx, pad, pad, W - pad * 2, H - pad * 2, 22);
   ctx.fill();
   ctx.strokeStyle = '#E2E8F0';
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  const innerX = pad + 44;
-  const innerW = W - (pad + 44) * 2;
+  const innerPad = 32;
+  const innerX = pad + innerPad;
+  const innerW = W - (pad + innerPad) * 2;
 
   // Plate & Driver section
-  let y = pad + 48;
+  let y = pad + 40;
   // Draw Brazilian plate miniature
-  const plateW = 280;
-  const plateH = 104;
+  const plateW = 320;
+  const plateH = 122;
   const mercosul = isMercosulPlate(record.plate);
   ctx.fillStyle = mercosul ? '#FFFFFF' : '#E2E8F0';
-  drawRoundedRect(ctx, innerX, y, plateW, plateH, 10);
+  drawRoundedRect(ctx, innerX, y, plateW, plateH, 12);
   ctx.fill();
   ctx.strokeStyle = '#1E293B';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 3.5;
   ctx.stroke();
 
   // Top bar of plate
   ctx.fillStyle = mercosul ? '#1D4ED8' : '#334155';
-  drawRoundedRect(ctx, innerX + 1.5, y + 1.5, plateW - 3, 28, 8);
+  drawRoundedRect(ctx, innerX + 2, y + 2, plateW - 4, 34, 9);
   ctx.fill();
-  ctx.fillRect(innerX + 1.5, y + 18, plateW - 3, 12);
+  ctx.fillRect(innerX + 2, y + 22, plateW - 4, 14);
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '700 13px "DM Sans", system-ui, sans-serif';
+  ctx.font = '700 16px "DM Sans", system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(mercosul ? 'BRASIL' : 'FROTA', innerX + plateW / 2, y + 21);
+  ctx.fillText(mercosul ? 'BRASIL' : 'FROTA', innerX + plateW / 2, y + 25);
 
   ctx.fillStyle = '#0F172A';
-  ctx.font = '700 40px "JetBrains Mono", monospace';
-  ctx.fillText(formatPlateDisplay(record.plate), innerX + plateW / 2, y + 80);
+  ctx.font = '700 48px "JetBrains Mono", monospace';
+  ctx.fillText(formatPlateDisplay(record.plate), innerX + plateW / 2, y + 95);
   ctx.textAlign = 'left';
 
   // Driver & operator info right of plate
-  const infoX = innerX + plateW + 38;
-  ctx.fillStyle = '#64748B';
-  ctx.font = '600 16px "DM Sans", system-ui, sans-serif';
-  ctx.fillText('Motorista', infoX, y + 24);
+  const infoX = innerX + plateW + 32;
+  const infoMaxW = innerX + innerW - infoX;
+  ctx.fillStyle = '#475569';
+  ctx.font = '600 20px "DM Sans", system-ui, sans-serif';
+  ctx.fillText('Motorista', infoX, y + 28, infoMaxW);
 
   ctx.fillStyle = '#0F172A';
-  ctx.font = '700 28px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(record.driverName.slice(0, 28), infoX, y + 58);
+  ctx.font = '700 36px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.fillText(record.driverName.slice(0, 28), infoX, y + 72, infoMaxW);
 
-  ctx.fillStyle = '#64748B';
-  ctx.font = '500 18px "DM Sans", system-ui, sans-serif';
+  ctx.fillStyle = '#475569';
+  ctx.font = '500 20px "DM Sans", system-ui, sans-serif';
   ctx.fillText(
     `Registrado por ${record.operatorName} (${record.operatorRole === 'admin' ? 'Administrador' : 'Manobrista'})`,
     infoX,
-    y + 92
+    y + 110,
+    infoMaxW
   );
 
   // Comparison table
-  y += 156;
+  y += 174;
   ctx.fillStyle = '#0F172A';
-  ctx.font = '700 20px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.font = '700 26px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.fillText('Comparativo: Digitado x Leitura da Foto', innerX, y);
 
-  y += 20;
-  const colItem = innerX + 20;
-  const colTyped = innerX + 260;
-  const colDetected = innerX + 490;
-  const colDiff = innerX + 720;
+  y += 22;
+  const colItem = innerX + 16;
+  const colTyped = innerX + 258;
+  const colDetected = innerX + 498;
+  const colDiff = innerX + 738;
+  const colDiffMaxW = innerX + innerW - colDiff - 12;
 
   // Table header
   ctx.fillStyle = '#F1F5F9';
-  drawRoundedRect(ctx, innerX, y, innerW, 46, 8);
+  drawRoundedRect(ctx, innerX, y, innerW, 54, 10);
   ctx.fill();
-  ctx.fillStyle = '#475569';
-  ctx.font = '600 16px "DM Sans", system-ui, sans-serif';
-  ctx.fillText('Medição', colItem, y + 29);
-  ctx.fillText('Digitado', colTyped, y + 29);
-  ctx.fillText('Lido na foto', colDetected, y + 29);
-  ctx.fillText('Resultado', colDiff, y + 29);
+  ctx.fillStyle = '#334155';
+  ctx.font = '700 20px "DM Sans", system-ui, sans-serif';
+  ctx.fillText('Medição', colItem, y + 34);
+  ctx.fillText('Digitado', colTyped, y + 34);
+  ctx.fillText('Lido na foto', colDetected, y + 34);
+  ctx.fillText('Resultado', colDiff, y + 34);
 
   // Row 1: KM
-  y += 46;
-  const rowH = 74;
+  y += 54;
+  const rowH = 92;
   ctx.strokeStyle = '#E2E8F0';
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(innerX, y + rowH);
   ctx.lineTo(innerX + innerW, y + rowH);
   ctx.stroke();
 
   ctx.fillStyle = '#0F172A';
-  ctx.font = '600 20px "DM Sans", system-ui, sans-serif';
-  ctx.fillText('Quilometragem', colItem, y + 44);
-  ctx.font = '700 22px "JetBrains Mono", monospace';
-  ctx.fillText(formatKm(record.kmTyped), colTyped, y + 44);
+  ctx.font = '700 23px "DM Sans", system-ui, sans-serif';
+  ctx.fillText('Quilometragem', colItem, y + 55);
+  ctx.font = '700 29px "JetBrains Mono", monospace';
+  ctx.fillText(formatKm(record.kmTyped), colTyped, y + 55, 228);
   ctx.fillStyle = record.kmDetected !== null ? '#0F172A' : '#94A3B8';
-  ctx.fillText(formatKm(record.kmDetected), colDetected, y + 44);
+  ctx.fillText(formatKm(record.kmDetected), colDetected, y + 55, 228);
 
   const kmColor =
     record.kmStatus === 'match'
@@ -263,16 +244,16 @@ export async function generateReceiptPng(
         ? '#B45309'
         : '#64748B';
   ctx.fillStyle = kmColor;
-  ctx.font = '700 18px "DM Sans", system-ui, sans-serif';
-  ctx.fillText(statusLabel(record.kmStatus), colDiff, y + 36);
-  ctx.font = '500 15px "JetBrains Mono", monospace';
+  ctx.font = '700 21px "DM Sans", system-ui, sans-serif';
+  ctx.fillText(statusLabel(record.kmStatus), colDiff, y + 43, colDiffMaxW);
+  ctx.font = '600 18px "JetBrains Mono", monospace';
   const kmDiffSub =
     record.kmDiff === null
       ? 'sem leitura'
       : record.kmDiff === 0
         ? 'dif: 0 km'
         : `dif: ${record.kmDiff > 0 ? '+' : ''}${record.kmDiff.toLocaleString('pt-BR')} km`;
-  ctx.fillText(kmDiffSub, colDiff, y + 58);
+  ctx.fillText(kmDiffSub, colDiff, y + 71, colDiffMaxW);
 
   // Row 2: Liters
   y += rowH;
@@ -283,12 +264,12 @@ export async function generateReceiptPng(
   ctx.stroke();
 
   ctx.fillStyle = '#0F172A';
-  ctx.font = '600 20px "DM Sans", system-ui, sans-serif';
-  ctx.fillText('Litragem', colItem, y + 44);
-  ctx.font = '700 22px "JetBrains Mono", monospace';
-  ctx.fillText(formatLiters(record.litersTyped), colTyped, y + 44);
+  ctx.font = '700 23px "DM Sans", system-ui, sans-serif';
+  ctx.fillText('Litragem', colItem, y + 55);
+  ctx.font = '700 29px "JetBrains Mono", monospace';
+  ctx.fillText(formatLiters(record.litersTyped), colTyped, y + 55, 228);
   ctx.fillStyle = record.litersDetected !== null ? '#0F172A' : '#94A3B8';
-  ctx.fillText(formatLiters(record.litersDetected), colDetected, y + 44);
+  ctx.fillText(formatLiters(record.litersDetected), colDetected, y + 55, 228);
 
   const litColor =
     record.litersStatus === 'match'
@@ -297,14 +278,14 @@ export async function generateReceiptPng(
         ? '#B45309'
         : '#64748B';
   ctx.fillStyle = litColor;
-  ctx.font = '700 18px "DM Sans", system-ui, sans-serif';
-  ctx.fillText(statusLabel(record.litersStatus), colDiff, y + 36);
-  ctx.font = '500 15px "JetBrains Mono", monospace';
+  ctx.font = '700 21px "DM Sans", system-ui, sans-serif';
+  ctx.fillText(statusLabel(record.litersStatus), colDiff, y + 43, colDiffMaxW);
+  ctx.font = '600 18px "JetBrains Mono", monospace';
   const litDiffSub =
     record.litersDiff === null
       ? 'sem leitura'
       : `dif: ${record.litersDiff > 0 ? '+' : ''}${record.litersDiff.toFixed(2).replace('.', ',')} L`;
-  ctx.fillText(litDiffSub, colDiff, y + 58);
+  ctx.fillText(litDiffSub, colDiff, y + 71, colDiffMaxW);
 
   // Row 3: Hora de início e Hora final
   y += rowH;
@@ -316,73 +297,83 @@ export async function generateReceiptPng(
 
   const durationText = formatDuration(record.startTime, record.endTime);
   ctx.fillStyle = '#0F172A';
-  ctx.font = '600 20px "DM Sans", system-ui, sans-serif';
-  ctx.fillText('Horário', colItem, y + 44);
+  ctx.font = '700 23px "DM Sans", system-ui, sans-serif';
+  ctx.fillText('Horário', colItem, y + 55);
 
-  ctx.fillStyle = '#64748B';
-  ctx.font = '500 13px "DM Sans", system-ui, sans-serif';
-  ctx.fillText('Início', colTyped, y + 24);
+  ctx.fillStyle = '#475569';
+  ctx.font = '600 18px "DM Sans", system-ui, sans-serif';
+  ctx.fillText('Início', colTyped, y + 32);
   ctx.fillStyle = record.startTime ? '#0F172A' : '#94A3B8';
-  ctx.font = '700 22px "JetBrains Mono", monospace';
-  ctx.fillText(record.startTime ?? '—', colTyped, y + 52);
+  ctx.font = '700 28px "JetBrains Mono", monospace';
+  ctx.fillText(record.startTime ?? '—', colTyped, y + 68);
 
-  ctx.fillStyle = '#64748B';
-  ctx.font = '500 13px "DM Sans", system-ui, sans-serif';
-  ctx.fillText('Final', colDetected, y + 24);
+  ctx.fillStyle = '#475569';
+  ctx.font = '600 18px "DM Sans", system-ui, sans-serif';
+  ctx.fillText('Final', colDetected, y + 32);
   ctx.fillStyle = record.endTime ? '#0F172A' : '#94A3B8';
-  ctx.font = '700 22px "JetBrains Mono", monospace';
-  ctx.fillText(record.endTime ?? '—', colDetected, y + 52);
+  ctx.font = '700 28px "JetBrains Mono", monospace';
+  ctx.fillText(record.endTime ?? '—', colDetected, y + 68);
 
-  ctx.fillStyle = '#64748B';
-  ctx.font = '500 13px "DM Sans", system-ui, sans-serif';
-  ctx.fillText('Duração', colDiff, y + 24);
+  ctx.fillStyle = '#475569';
+  ctx.font = '600 18px "DM Sans", system-ui, sans-serif';
+  ctx.fillText('Duração', colDiff, y + 32);
   ctx.fillStyle = durationText ? '#0F172A' : '#94A3B8';
-  ctx.font = '700 20px "JetBrains Mono", monospace';
-  ctx.fillText(durationText || '—', colDiff, y + 52);
+  ctx.font = '700 26px "JetBrains Mono", monospace';
+  ctx.fillText(durationText || '—', colDiff, y + 68, colDiffMaxW);
 
-  y += rowH + 22;
+  y += rowH + 30;
 
   if (hasPrevAlert && record.previousKm !== null) {
     ctx.fillStyle = '#FEF2F2';
-    drawRoundedRect(ctx, innerX, y, innerW, 42, 8);
+    drawRoundedRect(ctx, innerX, y, innerW, 54, 10);
     ctx.fill();
     ctx.fillStyle = '#991B1B';
-    ctx.font = '600 17px "DM Sans", system-ui, sans-serif';
+    ctx.font = '600 20px "DM Sans", system-ui, sans-serif';
     ctx.fillText(
       `Alerta: KM informado (${formatKm(record.kmTyped)}) é menor que o último registro (${formatKm(record.previousKm)}).`,
       innerX + 18,
-      y + 27
+      y + 34,
+      innerW - 36
     );
-    y += 56;
+    y += 70;
   }
 
   // Photos section
   ctx.fillStyle = '#0F172A';
-  ctx.font = '700 20px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('Fotos de Comprovação', innerX, y + 16);
-  y += 34;
+  ctx.font = '700 26px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.fillText('Fotos de Comprovação', innerX, y + 20);
+  y += 42;
 
-  const photoGap = 24;
-  const photoW = (innerW - photoGap) / 2;
-  const photoH = 440;
+  const photoGap = 18;
+  const photoW = (innerW - photoGap * 2) / 3;
+  const photoH = 340;
 
   const photoSpecs: Array<{
     title: string;
-    subtitle: string;
+    line1: string;
+    line2?: string;
     img: HTMLImageElement | null;
     x: number;
   }> = [
     {
-      title: 'Foto do KM (Hodômetro)',
-      subtitle: `Digitado: ${formatKm(record.kmTyped)} · Foto: ${formatKm(record.kmDetected)}`,
-      img: kmImg,
+      title: 'Foto da Placa',
+      line1: `Placa: ${formatPlateDisplay(record.plate)}`,
+      img: plateImg,
       x: innerX,
     },
     {
-      title: 'Foto da Litragem (Bomba)',
-      subtitle: `Digitado: ${formatLiters(record.litersTyped)} · Foto: ${formatLiters(record.litersDetected)}`,
-      img: litersImg,
+      title: 'Foto do KM (Hodômetro)',
+      line1: `Dig.: ${formatKm(record.kmTyped)}`,
+      line2: `Foto: ${formatKm(record.kmDetected)}`,
+      img: kmImg,
       x: innerX + photoW + photoGap,
+    },
+    {
+      title: 'Foto da Litragem (Bomba)',
+      line1: `Dig.: ${formatLiters(record.litersTyped)}`,
+      line2: `Foto: ${formatLiters(record.litersDetected)}`,
+      img: litersImg,
+      x: innerX + (photoW + photoGap) * 2,
     },
   ];
 
@@ -406,47 +397,19 @@ export async function generateReceiptPng(
     drawRoundedRect(ctx, spec.x, y, photoW, photoH, 14);
     ctx.stroke();
 
+    const textMaxW = photoW - 4;
     ctx.fillStyle = '#0F172A';
-    ctx.font = '600 18px "DM Sans", system-ui, sans-serif';
-    ctx.fillText(spec.title, spec.x + 4, y + photoH + 30);
+    ctx.font = '700 21px "DM Sans", system-ui, sans-serif';
+    ctx.fillText(spec.title, spec.x + 2, y + photoH + 32, textMaxW);
 
-    ctx.fillStyle = '#475569';
-    ctx.font = '500 15px "JetBrains Mono", monospace';
-    ctx.fillText(spec.subtitle, spec.x + 4, y + photoH + 56);
+    ctx.fillStyle = '#1E293B';
+    ctx.font = '700 20px "JetBrains Mono", monospace';
+    ctx.fillText(spec.line1, spec.x + 2, y + photoH + 62, textMaxW);
+    if (spec.line2) {
+      ctx.fillStyle = '#334155';
+      ctx.fillText(spec.line2, spec.x + 2, y + photoH + 90, textMaxW);
+    }
   }
-
-  y += photoH + 88;
-
-  if (hasObs) {
-    ctx.fillStyle = '#F8FAFC';
-    drawRoundedRect(ctx, innerX, y, innerW, 74, 10);
-    ctx.fill();
-    ctx.strokeStyle = '#E2E8F0';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    ctx.fillStyle = '#475569';
-    ctx.font = '600 15px "DM Sans", system-ui, sans-serif';
-    ctx.fillText('Observação:', innerX + 18, y + 26);
-
-    ctx.fillStyle = '#0F172A';
-    ctx.font = '400 17px "DM Sans", system-ui, sans-serif';
-    const lines = wrapText(ctx, record.observation, innerW - 36, 2);
-    lines.forEach((line, idx) => {
-      ctx.fillText(line, innerX + 18, y + 50 + idx * 20);
-    });
-  }
-
-  // Footer
-  ctx.fillStyle = '#94A3B8';
-  ctx.font = '500 15px "DM Sans", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(
-    'PostoControle · Registro gerado automaticamente com conferência visual de hodômetro e bomba',
-    W / 2,
-    H - pad - 42
-  );
-  ctx.textAlign = 'left';
 
   return canvas.toDataURL('image/png');
 }

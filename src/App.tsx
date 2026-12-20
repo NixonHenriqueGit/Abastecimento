@@ -63,6 +63,7 @@ export default function App() {
     record: FuelRecord;
     kmPhoto?: string | null;
     litersPhoto?: string | null;
+    platePhoto?: string | null;
     fromNewSave: boolean;
   } | null>(null);
 
@@ -126,7 +127,8 @@ export default function App() {
     record: FuelRecord,
     newSummary: RecordsSummary,
     kmPhotoDataUrl: string,
-    litersPhotoDataUrl: string
+    litersPhotoDataUrl: string,
+    platePhotoDataUrl: string
   ) {
     setRecords((prev) => [record, ...prev]);
     setSummary(newSummary);
@@ -134,6 +136,7 @@ export default function App() {
       record,
       kmPhoto: kmPhotoDataUrl,
       litersPhoto: litersPhotoDataUrl,
+      platePhoto: platePhotoDataUrl,
       fromNewSave: true,
     });
     const fbUser = fbUserRef.current;
@@ -378,6 +381,7 @@ export default function App() {
           record={receiptState.record}
           initialKmPhoto={receiptState.kmPhoto}
           initialLitersPhoto={receiptState.litersPhoto}
+          initialPlatePhoto={receiptState.platePhoto}
           onClose={() => setReceiptState(null)}
           onNewRefuel={
             receiptState.fromNewSave

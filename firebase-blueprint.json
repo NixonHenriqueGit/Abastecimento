@@ -181,6 +181,10 @@
           "type": "boolean",
           "description": "Whether a pump liters photo exists in server storage."
         },
+        "hasPlatePhoto": {
+          "type": "boolean",
+          "description": "Whether a vehicle license plate photo exists in server storage."
+        },
         "ownerId": {
           "type": "string",
           "minLength": 1,

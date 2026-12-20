@@ -61,6 +61,8 @@ interface StoredRecord extends FuelRecord {
   kmPhotoMime: string | null;
   litersPhotoFile: string | null;
   litersPhotoMime: string | null;
+  platePhotoFile?: string | null;
+  platePhotoMime?: string | null;
 }
 
 interface StoreData {
@@ -227,6 +229,7 @@ function toPublicRecord(rec: StoredRecord): FuelRecord {
     observation: rec.observation,
     hasKmPhoto: Boolean(rec.kmPhotoFile),
     hasLitersPhoto: Boolean(rec.litersPhotoFile),
+    hasPlatePhoto: Boolean(rec.platePhotoFile),
   };
 }
 
@@ -881,13 +884,17 @@ app.get('/api/records/:id/photo/:kind', requireAuth, (req, res) => {
       ? record.kmPhotoFile
       : kind === 'liters'
         ? record.litersPhotoFile
-        : null;
+        : kind === 'plate'
+          ? (record.platePhotoFile ?? null)
+          : null;
   const mime =
     kind === 'km'
       ? record.kmPhotoMime
       : kind === 'liters'
         ? record.litersPhotoMime
-        : null;
+        : kind === 'plate'
+          ? (record.platePhotoMime ?? null)
+          : null;
 
   if (!file || !mime) {
     res.status(404).json({ error: 'Foto não disponível para este registro.' });
@@ -954,7 +961,12 @@ app.post('/api/records', requireAuth, (req: AuthenticatedRequest, res) => {
 
   const kmPhotoParsed = parseDataUrlImage(body.kmPhoto);
   const litersPhotoParsed = parseDataUrlImage(body.litersPhoto);
+  const platePhotoParsed = parseDataUrlImage(body.platePhoto);
 
+  if (!platePhotoParsed) {
+    res.status(400).json({ error: 'Anexe ou tire a foto da placa do veículo.' });
+    return;
+  }
   if (!kmPhotoParsed) {
     res.status(400).json({ error: 'Anexe ou tire a foto do KM (hodômetro).' });
     return;
@@ -1007,7 +1019,9 @@ app.post('/api/records', requireAuth, (req: AuthenticatedRequest, res) => {
 
   let kmSaved: { file: string; mime: string } | null = null;
   let litersSaved: { file: string; mime: string } | null = null;
+  let plateSaved: { file: string; mime: string } | null = null;
   try {
+    plateSaved = savePhotoFile(platePhotoParsed);
     kmSaved = savePhotoFile(kmPhotoParsed);
     litersSaved = savePhotoFile(litersPhotoParsed);
 
@@ -1043,10 +1057,13 @@ app.post('/api/records', requireAuth, (req: AuthenticatedRequest, res) => {
       observation,
       hasKmPhoto: true,
       hasLitersPhoto: true,
+      hasPlatePhoto: true,
       kmPhotoFile: kmSaved.file,
       kmPhotoMime: kmSaved.mime,
       litersPhotoFile: litersSaved.file,
       litersPhotoMime: litersSaved.mime,
+      platePhotoFile: plateSaved.file,
+      platePhotoMime: plateSaved.mime,
     };
 
     store.records.push(stored);
@@ -1061,6 +1078,7 @@ app.post('/api/records', requireAuth, (req: AuthenticatedRequest, res) => {
       summary: computeSummary(store.records),
     });
   } catch {
+    if (plateSaved) removePhotoFile(plateSaved.file);
     if (kmSaved) removePhotoFile(kmSaved.file);
     if (litersSaved) removePhotoFile(litersSaved.file);
     res.status(500).json({ error: 'Erro ao salvar o abastecimento. Tente novamente.' });
@@ -1081,6 +1099,7 @@ app.delete(
     const [removed] = store.records.splice(idx, 1);
     removePhotoFile(removed.kmPhotoFile);
     removePhotoFile(removed.litersPhotoFile);
+    removePhotoFile(removed.platePhotoFile ?? null);
     saveStore(store);
 
     res.json({ ok: true, summary: computeSummary(store.records) });

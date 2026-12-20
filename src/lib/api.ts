@@ -196,6 +196,7 @@ export function createRecord(payload: {
   litersTyped: number;
   kmPhoto: string;
   litersPhoto: string;
+  platePhoto: string;
   kmOcr: OcrReading | null;
   litersOcr: OcrReading | null;
   observation: string;
@@ -219,7 +220,7 @@ export function deleteRecord(id: string): Promise<{
 
 export async function fetchProtectedPhotoDataUrl(
   recordId: string,
-  kind: 'km' | 'liters'
+  kind: 'km' | 'liters' | 'plate'
 ): Promise<string | null> {
   if (staticMode) return localFetchProtectedPhotoDataUrl(recordId, kind);
   const headers = new Headers();

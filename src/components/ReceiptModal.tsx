@@ -25,6 +25,7 @@ interface ReceiptModalProps {
   record: FuelRecord;
   initialKmPhoto?: string | null;
   initialLitersPhoto?: string | null;
+  initialPlatePhoto?: string | null;
   onClose: () => void;
   onNewRefuel?: () => void;
 }
@@ -33,6 +34,7 @@ export function ReceiptModal({
   record,
   initialKmPhoto = null,
   initialLitersPhoto = null,
+  initialPlatePhoto = null,
   onClose,
   onNewRefuel,
 }: ReceiptModalProps) {
@@ -72,7 +74,7 @@ export function ReceiptModal({
       setGenerating(true);
       setError('');
       try {
-        const [kmUrl, litersUrl] = await Promise.all([
+        const [kmUrl, litersUrl, plateUrl] = await Promise.all([
           initialKmPhoto
             ? Promise.resolve(initialKmPhoto)
             : record.hasKmPhoto
@@ -83,9 +85,14 @@ export function ReceiptModal({
             : record.hasLitersPhoto
               ? fetchProtectedPhotoDataUrl(record.id, 'liters')
               : Promise.resolve(null),
+          initialPlatePhoto
+            ? Promise.resolve(initialPlatePhoto)
+            : record.hasPlatePhoto
+              ? fetchProtectedPhotoDataUrl(record.id, 'plate')
+              : Promise.resolve(null),
         ]);
 
-        const rendered = await generateReceiptPng(record, kmUrl, litersUrl);
+        const rendered = await generateReceiptPng(record, kmUrl, litersUrl, plateUrl);
         if (!cancelled) {
           setPngUrl(rendered);
         }
@@ -107,7 +114,7 @@ export function ReceiptModal({
     return () => {
       cancelled = true;
     };
-  }, [record, initialKmPhoto, initialLitersPhoto]);
+  }, [record, initialKmPhoto, initialLitersPhoto, initialPlatePhoto]);
 
   function downloadPng(): boolean {
     if (!pngUrl) return false;
@@ -167,7 +174,7 @@ export function ReceiptModal({
       setTimeout(() => setCopiedImage(false), 2500);
       if (showFeedback) {
         setShareFeedback(
-          'Print copiado! No WhatsApp, aperte Ctrl+V para colar a imagem (o print tem a placa, comparativo e as 2 fotos).'
+          'Print copiado! No WhatsApp, aperte Ctrl+V para colar a imagem (o print tem a placa, comparativo e as 3 fotos).'
         );
       }
       return { ok: true };
@@ -261,7 +268,7 @@ export function ReceiptModal({
 
     setShareTone('ok');
     setShareFeedback(
-      'Print copiado para a área de transferência! O link do WhatsApp leva só o texto — então, DENTRO do WhatsApp, aperte Ctrl+V antes de enviar para anexar a imagem (placa + comparativo + 2 fotos) junto com a descrição.'
+      'Print copiado para a área de transferência! O link do WhatsApp leva só o texto — então, DENTRO do WhatsApp, aperte Ctrl+V antes de enviar para anexar a imagem (placa + comparativo + 3 fotos) junto com a descrição.'
     );
   }
 
@@ -283,7 +290,7 @@ export function ReceiptModal({
               Print do Registro · {record.code}
             </h2>
             <p className="text-xs text-slate-500">
-              Imagem pronta com fotos de KM e litragem + comparativo para o grupo do WhatsApp.
+              Imagem pronta com fotos da placa, KM e litragem + comparativo para o grupo do WhatsApp.
             </p>
           </div>
           <button

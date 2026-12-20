@@ -40,7 +40,8 @@ interface RefuelFormProps {
     record: FuelRecord,
     summary: RecordsSummary,
     kmPhotoDataUrl: string,
-    litersPhotoDataUrl: string
+    litersPhotoDataUrl: string,
+    platePhotoDataUrl: string
   ) => void;
 }
 
@@ -95,6 +96,9 @@ export function RefuelForm({ plates, lastKmByPlate, onRecordSaved }: RefuelFormP
   const [litersInput, setLitersInput] = useState('');
   const [observation, setObservation] = useState('');
 
+  const [platePhoto, setPlatePhoto] = useState<string | null>(null);
+  const [platePhotoError, setPlatePhotoError] = useState('');
+
   const [kmPhoto, setKmPhoto] = useState<string | null>(null);
   const [kmReading, setKmReading] = useState<OcrReading | null>(null);
   const [kmAnalyzing, setKmAnalyzing] = useState(false);
@@ -142,6 +146,8 @@ export function RefuelForm({ plates, lastKmByPlate, onRecordSaved }: RefuelFormP
     setKmInput('');
     setLitersInput('');
     setObservation('');
+    setPlatePhoto(null);
+    setPlatePhotoError('');
     setKmPhoto(null);
     setKmReading(null);
     setKmOcrError('');
@@ -186,6 +192,10 @@ export function RefuelForm({ plates, lastKmByPlate, onRecordSaved }: RefuelFormP
 
   function goToStep4() {
     setStepError('');
+    if (!platePhoto) {
+      setStepError('Tire ou anexe a foto da placa do veículo antes de avançar.');
+      return;
+    }
     if (!kmPhoto) {
       setStepError('Tire ou anexe a foto do KM (hodômetro) antes de avançar.');
       return;
@@ -226,10 +236,17 @@ export function RefuelForm({ plates, lastKmByPlate, onRecordSaved }: RefuelFormP
     }
   }
 
-  async function handleSelectPhoto(file: File, kind: 'odometer' | 'liters') {
+  async function handleSelectPhoto(file: File, kind: 'odometer' | 'liters' | 'plate') {
     setStepError('');
+    if (kind === 'plate') {
+      setPlatePhotoError('');
+    }
     try {
       const compressed = await compressImageFile(file);
+      if (kind === 'plate') {
+        setPlatePhoto(compressed);
+        return;
+      }
       if (kind === 'odometer') {
         setKmPhoto(compressed);
       } else {
@@ -238,14 +255,15 @@ export function RefuelForm({ plates, lastKmByPlate, onRecordSaved }: RefuelFormP
       await runOcr(compressed, kind);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Erro ao carregar imagem.';
-      if (kind === 'odometer') setKmOcrError(msg);
+      if (kind === 'plate') setPlatePhotoError(msg);
+      else if (kind === 'odometer') setKmOcrError(msg);
       else setLitersOcrError(msg);
     }
   }
 
   async function handleRegister() {
     setStepError('');
-    if (!plate || !kmPhoto || !litersPhoto || kmTyped === null || litersTyped === null) {
+    if (!plate || !platePhoto || !kmPhoto || !litersPhoto || kmTyped === null || litersTyped === null) {
       setStepError('Verifique se todas as etapas foram preenchidas corretamente.');
       return;
     }
@@ -268,6 +286,7 @@ export function RefuelForm({ plates, lastKmByPlate, onRecordSaved }: RefuelFormP
         litersTyped,
         kmPhoto,
         litersPhoto,
+        platePhoto,
         kmOcr: kmReading,
         litersOcr: litersReading,
         observation: observation.trim(),
@@ -275,9 +294,10 @@ export function RefuelForm({ plates, lastKmByPlate, onRecordSaved }: RefuelFormP
 
       const savedKmPhoto = kmPhoto;
       const savedLitersPhoto = litersPhoto;
+      const savedPlatePhoto = platePhoto;
 
       resetAll();
-      onRecordSaved(record, summary, savedKmPhoto, savedLitersPhoto);
+      onRecordSaved(record, summary, savedKmPhoto, savedLitersPhoto, savedPlatePhoto);
     } catch (err) {
       setStepError(
         err instanceof Error ? err.message : 'Erro ao registrar abastecimento.'
@@ -611,14 +631,23 @@ export function RefuelForm({ plates, lastKmByPlate, onRecordSaved }: RefuelFormP
         <section className="space-y-4">
           <div>
             <h2 className="font-display text-lg font-semibold text-slate-900">
-              3. Tire as fotos de KM e litragem
+              3. Tire as fotos da placa, KM e litragem
             </h2>
             <p className="text-sm text-slate-500 mt-0.5">
-              O sistema lê automaticamente os números das fotos para comparar com o que você digitou.
+              Fotografe a placa do veículo e os visores de KM e bomba para conferência e geração do comprovante.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <PhotoCaptureCard
+              kind="plate"
+              title="Foto da Placa (Veículo)"
+              hint="Fotografe a placa frontal ou traseira do veículo"
+              photoDataUrl={platePhoto}
+              ocrError={platePhotoError}
+              onSelectFile={(file) => handleSelectPhoto(file, 'plate')}
+            />
+
             <PhotoCaptureCard
               kind="odometer"
               title="Foto do KM (Hodômetro)"
@@ -792,8 +821,16 @@ export function RefuelForm({ plates, lastKmByPlate, onRecordSaved }: RefuelFormP
             </table>
           </div>
 
-          {kmPhoto && litersPhoto && (
-            <div className="grid grid-cols-2 gap-3">
+          {platePhoto && kmPhoto && litersPhoto && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="overflow-hidden rounded-lg border border-slate-200 aspect-[16/10] bg-slate-100">
+                <img
+                  src={platePhoto}
+                  alt="Foto da Placa"
+                  className="w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
               <div className="overflow-hidden rounded-lg border border-slate-200 aspect-[16/10] bg-slate-100">
                 <img
                   src={kmPhoto}

@@ -283,6 +283,7 @@ export async function syncFleetToFirestore(params: {
       observation: (record.observation || '').trim().slice(0, MAX_OBS_LEN),
       hasKmPhoto: Boolean(record.hasKmPhoto),
       hasLitersPhoto: Boolean(record.hasLitersPhoto),
+      hasPlatePhoto: Boolean(record.hasPlatePhoto),
       updatedAt: serverTimestamp(),
     };
 
@@ -444,6 +445,7 @@ export async function upsertRecordToFirestore(
     observation: (record.observation || '').trim().slice(0, MAX_OBS_LEN),
     hasKmPhoto: Boolean(record.hasKmPhoto),
     hasLitersPhoto: Boolean(record.hasLitersPhoto),
+    hasPlatePhoto: Boolean(record.hasPlatePhoto),
     updatedAt: serverTimestamp(),
   };
 

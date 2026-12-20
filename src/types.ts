@@ -60,6 +60,7 @@ export interface FuelRecord {
   observation: string;
   hasKmPhoto: boolean;
   hasLitersPhoto: boolean;
+  hasPlatePhoto?: boolean;
 }
 
 export interface RecordsSummary {

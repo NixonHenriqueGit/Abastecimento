@@ -95,7 +95,7 @@ service cloud.firestore {
           'id', 'code', 'plate', 'driverName', 'operatorName', 'operatorRole',
           'recordedAtIso', 'startTime', 'endTime', 'kmTyped', 'kmDetected', 'kmStatus',
           'litersTyped', 'litersDetected', 'litersStatus', 'kmBelowPrevious',
-          'overallStatus', 'observation', 'hasKmPhoto', 'hasLitersPhoto',
+          'overallStatus', 'observation', 'hasKmPhoto', 'hasLitersPhoto', 'hasPlatePhoto',
           'ownerId', 'createdAt', 'updatedAt'
         ])
         && data.id is string && isValidId(data.id) && data.id == recordId
@@ -119,6 +119,7 @@ service cloud.firestore {
         && data.observation is string && data.observation.size() <= 500
         && data.hasKmPhoto is bool
         && data.hasLitersPhoto is bool
+        && (!('hasPlatePhoto' in data) || data.hasPlatePhoto is bool)
         && data.ownerId is string && isValidId(data.ownerId)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -204,7 +205,7 @@ service cloud.firestore {
           'driverName', 'operatorName', 'operatorRole', 'recordedAtIso',
           'startTime', 'endTime', 'kmTyped', 'kmDetected', 'kmStatus',
           'litersTyped', 'litersDetected', 'litersStatus', 'kmBelowPrevious',
-          'overallStatus', 'observation', 'hasKmPhoto', 'hasLitersPhoto', 'updatedAt'
+          'overallStatus', 'observation', 'hasKmPhoto', 'hasLitersPhoto', 'hasPlatePhoto', 'updatedAt'
         ]);
 
       allow delete: if isValidId(recordId) && isAdmin();

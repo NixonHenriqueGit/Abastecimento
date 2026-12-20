@@ -12,15 +12,15 @@ import { formatKm, formatLiters } from '../../shared/comparison.ts';
 import type { OcrReading } from '../types.ts';
 
 interface PhotoCaptureCardProps {
-  kind: 'odometer' | 'liters';
+  kind: 'odometer' | 'liters' | 'plate';
   title: string;
   hint: string;
   photoDataUrl: string | null;
-  analyzing: boolean;
-  reading: OcrReading | null;
-  ocrError: string;
+  analyzing?: boolean;
+  reading?: OcrReading | null;
+  ocrError?: string;
   onSelectFile: (file: File) => void;
-  onRetryOcr: () => void;
+  onRetryOcr?: () => void;
 }
 
 export function PhotoCaptureCard({
@@ -28,14 +28,15 @@ export function PhotoCaptureCard({
   title,
   hint,
   photoDataUrl,
-  analyzing,
-  reading,
-  ocrError,
+  analyzing = false,
+  reading = null,
+  ocrError = '',
   onSelectFile,
   onRetryOcr,
 }: PhotoCaptureCardProps) {
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const isPlate = kind === 'plate';
 
   function handleChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -46,7 +47,7 @@ export function PhotoCaptureCard({
   }
 
   const formattedDetected =
-    reading?.detectedValue !== null && reading?.detectedValue !== undefined
+    !isPlate && reading?.detectedValue !== null && reading?.detectedValue !== undefined
       ? kind === 'odometer'
         ? formatKm(reading.detectedValue)
         : formatLiters(reading.detectedValue)
@@ -66,11 +67,20 @@ export function PhotoCaptureCard({
           <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
           <p className="text-xs text-slate-500 mt-0.5">{hint}</p>
         </div>
-        {reading && !analyzing && formattedDetected && (
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 whitespace-nowrap shrink-0">
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            Lido
-          </span>
+        {isPlate ? (
+          photoDataUrl && (
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 whitespace-nowrap shrink-0">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Anexada
+            </span>
+          )
+        ) : (
+          reading && !analyzing && formattedDetected && (
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 whitespace-nowrap shrink-0">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Lido
+            </span>
+          )
         )}
       </div>
 
@@ -101,7 +111,7 @@ export function PhotoCaptureCard({
             className="w-full h-full object-cover"
             referrerPolicy="no-referrer"
           />
-          {analyzing && (
+          {!isPlate && analyzing && (
             <div className="absolute inset-0 bg-slate-900/65 flex flex-col items-center justify-center gap-2 text-white px-4 text-center">
               <Loader2 className="h-6 w-6 animate-spin" />
               <span className="text-sm font-medium">
@@ -125,9 +135,11 @@ export function PhotoCaptureCard({
             Toque para fotografar
           </span>
           <span className="text-xs text-slate-500">
-            {kind === 'odometer'
-              ? 'Enquadre o hodômetro total (ODO)'
-              : 'Enquadre o campo LITROS da bomba'}
+            {isPlate
+              ? 'Enquadre a placa dianteira ou traseira'
+              : kind === 'odometer'
+                ? 'Enquadre o hodômetro total (ODO)'
+                : 'Enquadre o campo LITROS da bomba'}
           </span>
         </button>
       )}
@@ -150,7 +162,7 @@ export function PhotoCaptureCard({
           <Upload className="h-4 w-4" />
           Galeria
         </button>
-        {photoDataUrl && !analyzing && (
+        {!isPlate && photoDataUrl && !analyzing && onRetryOcr && (
           <button
             type="button"
             onClick={onRetryOcr}
@@ -163,7 +175,7 @@ export function PhotoCaptureCard({
         )}
       </div>
 
-      {/* OCR Feedback */}
+      {/* Feedback */}
       {ocrError && !analyzing && (
         <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800">
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
@@ -171,7 +183,13 @@ export function PhotoCaptureCard({
         </div>
       )}
 
-      {reading && !analyzing && (
+      {isPlate && photoDataUrl && !ocrError && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900">
+          Foto da placa pronta para aparecer no comprovante.
+        </div>
+      )}
+
+      {!isPlate && reading && !analyzing && (
         <div
           className={`rounded-lg border px-3 py-2.5 text-xs ${
             formattedDetected
