@@ -804,7 +804,8 @@ app.post('/api/plates', requireAuth, requireAdmin, (req, res) => {
   store.plates.push(plate);
   store.plates.sort();
   saveStore(store);
-  res.status(201).json({ plate, plates: store.plates });
+  const sortedPlates = [...store.plates].sort();
+  res.status(201).json({ plate, plates: sortedPlates });
 });
 
 app.delete('/api/plates/:plate', requireAuth, requireAdmin, (req, res) => {
@@ -816,7 +817,8 @@ app.delete('/api/plates/:plate', requireAuth, requireAdmin, (req, res) => {
   }
   store.plates.splice(idx, 1);
   saveStore(store);
-  res.json({ ok: true, plates: store.plates });
+  const sortedPlates = [...store.plates].sort();
+  res.json({ ok: true, plates: sortedPlates });
 });
 
 // ---- OCR endpoint ----
@@ -1073,9 +1075,12 @@ app.post('/api/records', requireAuth, (req: AuthenticatedRequest, res) => {
     }
     saveStore(store);
 
+    const publicRecord = toPublicRecord(stored);
+    const summary = computeSummary(store.records);
+
     res.status(201).json({
-      record: toPublicRecord(stored),
-      summary: computeSummary(store.records),
+      record: publicRecord,
+      summary,
     });
   } catch {
     if (plateSaved) removePhotoFile(plateSaved.file);
@@ -1102,7 +1107,8 @@ app.delete(
     removePhotoFile(removed.platePhotoFile ?? null);
     saveStore(store);
 
-    res.json({ ok: true, summary: computeSummary(store.records) });
+    const summary = computeSummary(store.records);
+    res.json({ ok: true, summary });
   }
 );
 

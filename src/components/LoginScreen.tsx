@@ -149,7 +149,7 @@ export function LoginScreen({
                   className="w-full h-11 rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-slate-900"
                 />
                 <p className="mt-1.5 text-xs text-slate-500">
-                  A senha é salva com criptografia no servidor e pode ser alterada depois pelo Adm.
+                  A senha é salva com criptografia e pode ser alterada depois pelo Adm.
                 </p>
               </div>
 
@@ -319,9 +319,7 @@ export function LoginScreen({
         </div>
 
         <p className="mt-6 text-center text-xs text-slate-500">
-          {authStatus.staticMode
-            ? '19 veículos cadastrados · Modo navegador (dados salvos neste aparelho)'
-            : '19 veículos da frota cadastrados · Leitura automática de KM e litragem'}
+          19 veículos da frota cadastrados · Sincronização em nuvem (Firebase)
         </p>
       </div>
     </div>

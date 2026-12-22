@@ -71,3 +71,4 @@ export interface RecordsSummary {
   revisaoCount: number;
   lastKmByPlate: Record<string, number>;
 }
+

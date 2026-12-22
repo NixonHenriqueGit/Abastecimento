@@ -422,7 +422,7 @@ export function ReceiptModal({
               <p className="text-[11px] text-slate-500 mt-1.5 leading-snug">
                 {whatsappApiConfigured
                   ? 'Envio automático ativo: 1 clique manda o print primeiro e a descrição logo abaixo direto no grupo do WhatsApp.'
-                  : 'Para envio automático em 1 clique no computador, configure Evolution API ou Z-API + WHATSAPP_GROUP_ID em Secrets.'}
+                  : 'No celular, toque em enviar para mandar print e descrição direto no WhatsApp. No computador, baixe o PNG ou copie print e descrição.'}
               </p>
             </div>
 

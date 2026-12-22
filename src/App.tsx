@@ -15,10 +15,12 @@ import {
 import {
   deletePlateFromFirestore,
   deleteRecordFromFirestore,
+  subscribeToCloudWorkspace,
   upsertPlateToFirestore,
   upsertRecordToFirestore,
 } from './lib/cloudSync.ts';
 import { auth } from './lib/firebase.ts';
+import { subscribeLocalSync } from './lib/localBackend.ts';
 import type {
   AuthStatusResponse,
   AuthUser,
@@ -37,9 +39,37 @@ const EMPTY_SUMMARY: RecordsSummary = {
   lastKmByPlate: {},
 };
 
+function computeSummaryFromRecords(records: FuelRecord[]): RecordsSummary {
+  const lastKmByPlate: Record<string, number> = {};
+  let totalLiters = 0;
+  let conferidosCount = 0;
+  let divergentesCount = 0;
+  let revisaoCount = 0;
+
+  const ordered = [...records].sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+  );
+
+  for (const r of ordered) {
+    totalLiters += r.litersTyped;
+    if (r.overallStatus === 'conferido') conferidosCount += 1;
+    else if (r.overallStatus === 'divergente') divergentesCount += 1;
+    else revisaoCount += 1;
+    lastKmByPlate[r.plate] = r.kmTyped;
+  }
+
+  return {
+    totalRecords: records.length,
+    totalLiters: Number(totalLiters.toFixed(2)),
+    conferidosCount,
+    divergentesCount,
+    revisaoCount,
+    lastKmByPlate,
+  };
+}
+
 export default function App() {
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
-  const [statusError, setStatusError] = useState('');
   const [user, setUser] = useState<AuthUser | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('registrar');
 
@@ -49,11 +79,22 @@ export default function App() {
   const [loadingData, setLoadingData] = useState(false);
   const [dataError, setDataError] = useState('');
   const [cloudError, setCloudError] = useState('');
+
+  const [fbAuthReady, setFbAuthReady] = useState(false);
+  const [fbUser, setFbUser] = useState<User | null>(null);
   const fbUserRef = useRef<User | null>(null);
+  const prevCloudRecordIdsRef = useRef<Set<string>>(new Set());
+  const prevCloudPlatesRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
-      fbUserRef.current = fbUser;
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      fbUserRef.current = currentUser;
+      setFbUser(currentUser);
+      setFbAuthReady(true);
+      if (!currentUser) {
+        prevCloudRecordIdsRef.current.clear();
+        prevCloudPlatesRef.current.clear();
+      }
     });
     return unsubscribe;
   }, []);
@@ -68,21 +109,12 @@ export default function App() {
   } | null>(null);
 
   const loadAuthStatus = useCallback(async () => {
-    setStatusError('');
-    try {
-      const status = await fetchAuthStatus();
-      setAuthStatus(status);
-    } catch (err) {
-      setStatusError(
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível conectar ao servidor.'
-      );
-    }
+    const status = await fetchAuthStatus();
+    setAuthStatus(status);
   }, []);
 
   useEffect(() => {
-    loadAuthStatus();
+    void loadAuthStatus();
   }, [loadAuthStatus]);
 
   const loadWorkspaceData = useCallback(async () => {
@@ -107,21 +139,103 @@ export default function App() {
     }
   }, []);
 
-  function handleAuthenticated(token: string, loggedUser: AuthUser) {
-    setAuthToken(token);
-    setUser(loggedUser);
-    setActiveTab(loggedUser.role === 'admin' ? 'historico' : 'registrar');
-    loadWorkspaceData();
-  }
+  const handleAuthenticated = useCallback(
+    (token: string, loggedUser: AuthUser) => {
+      setAuthToken(token);
+      setUser(loggedUser);
+      setActiveTab(loggedUser.role === 'admin' ? 'historico' : 'registrar');
+      void loadWorkspaceData();
+    },
+    [loadWorkspaceData]
+  );
 
-  function handleLogout() {
+  const handleLogout = useCallback(() => {
     setAuthToken(null);
     setUser(null);
     setReceiptState(null);
     setRecords([]);
     setSummary(EMPTY_SUMMARY);
-    loadAuthStatus();
-  }
+    void loadAuthStatus();
+  }, [loadAuthStatus]);
+
+  // Same-device cross-tab live sync (BroadcastChannel / storage)
+  useEffect(() => {
+    if (!user) return;
+    return subscribeLocalSync(() => {
+      void loadWorkspaceData();
+    });
+  }, [user, loadWorkspaceData]);
+
+  // Cross-device real-time sync directly via Firebase Firestore (no custom server required)
+  const fbUid = fbUser?.uid ?? null;
+  useEffect(() => {
+    if (!user || !fbAuthReady || !fbUid || !fbUser) return;
+
+    const unsubscribe = subscribeToCloudWorkspace(
+      fbUser,
+      (snapshot) => {
+        if (!snapshot.isAdminVerified) return;
+
+        if (snapshot.hasPlatesSnapshot && snapshot.plates.length > 0) {
+          const cloudSet = new Set(snapshot.plates);
+          const prevCloudSet = prevCloudPlatesRef.current;
+          setPlates((prev) => {
+            const merged = new Set(prev.filter((p) => !prevCloudSet.has(p) || cloudSet.has(p)));
+            for (const p of snapshot.plates) merged.add(p);
+            return Array.from(merged).sort();
+          });
+          prevCloudPlatesRef.current = cloudSet;
+        }
+
+        if (snapshot.hasRecordsSnapshot) {
+          const cloudById = new Map(snapshot.records.map((r) => [r.id, r]));
+          const prevCloudIds = prevCloudRecordIdsRef.current;
+
+          setRecords((prev) => {
+            const map = new Map<string, FuelRecord>();
+            for (const localRec of prev) {
+              // Drop records deleted on another device in Firestore
+              if (prevCloudIds.has(localRec.id) && !cloudById.has(localRec.id)) {
+                continue;
+              }
+              map.set(localRec.id, localRec);
+            }
+            for (const cloudRec of snapshot.records) {
+              const existing = map.get(cloudRec.id);
+              if (existing) {
+                map.set(cloudRec.id, {
+                  ...cloudRec,
+                  kmRawText: existing.kmRawText || cloudRec.kmRawText,
+                  kmConfidence: existing.kmConfidence ?? cloudRec.kmConfidence,
+                  kmNotes: existing.kmNotes || cloudRec.kmNotes,
+                  litersRawText: existing.litersRawText || cloudRec.litersRawText,
+                  litersConfidence: existing.litersConfidence ?? cloudRec.litersConfidence,
+                  litersNotes: existing.litersNotes || cloudRec.litersNotes,
+                  hasKmPhoto: existing.hasKmPhoto || cloudRec.hasKmPhoto,
+                  hasLitersPhoto: existing.hasLitersPhoto || cloudRec.hasLitersPhoto,
+                  hasPlatePhoto: existing.hasPlatePhoto || cloudRec.hasPlatePhoto,
+                });
+              } else {
+                map.set(cloudRec.id, cloudRec);
+              }
+            }
+            const mergedAll = Array.from(map.values()).sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            );
+            setSummary(computeSummaryFromRecords(mergedAll));
+            return user.role === 'admin' ? mergedAll : mergedAll.slice(0, 25);
+          });
+
+          prevCloudRecordIdsRef.current = new Set(cloudById.keys());
+        }
+      },
+      () => {
+        setCloudError('Não foi possível manter a sincronização ao vivo com o Firebase agora.');
+      }
+    );
+
+    return unsubscribe;
+  }, [user, fbAuthReady, fbUid, fbUser]);
 
   function handleRecordSaved(
     record: FuelRecord,
@@ -130,7 +244,11 @@ export default function App() {
     litersPhotoDataUrl: string,
     platePhotoDataUrl: string
   ) {
-    setRecords((prev) => [record, ...prev]);
+    setRecords((prev) => {
+      if (prev.some((r) => r.id === record.id)) return prev;
+      const next = [record, ...prev];
+      return user?.role === 'admin' ? next : next.slice(0, 25);
+    });
     setSummary(newSummary);
     setReceiptState({
       record,
@@ -139,12 +257,12 @@ export default function App() {
       platePhoto: platePhotoDataUrl,
       fromNewSave: true,
     });
-    const fbUser = fbUserRef.current;
-    if (fbUser) {
+    const currentFbUser = fbUserRef.current;
+    if (currentFbUser) {
       setCloudError('');
-      void upsertRecordToFirestore(fbUser, record).catch(() => {
+      void upsertRecordToFirestore(currentFbUser, record).catch(() => {
         setCloudError(
-          'Registro salvo localmente, mas não foi possível sincronizar agora com o Firebase.'
+          'Registro salvo neste aparelho, mas não foi possível sincronizar agora com o Firebase.'
         );
       });
     }
@@ -153,12 +271,12 @@ export default function App() {
   function handleRecordsChanged(deletedId: string, newSummary: RecordsSummary) {
     setRecords((prev) => prev.filter((r) => r.id !== deletedId));
     setSummary(newSummary);
-    const fbUser = fbUserRef.current;
-    if (fbUser) {
+    const currentFbUser = fbUserRef.current;
+    if (currentFbUser) {
       setCloudError('');
-      void deleteRecordFromFirestore(fbUser, deletedId).catch(() => {
+      void deleteRecordFromFirestore(currentFbUser, deletedId).catch(() => {
         setCloudError(
-          'Registro removido localmente, mas não foi possível remover agora no Firebase.'
+          'Registro removido neste aparelho, mas não foi possível remover agora no Firebase.'
         );
       });
     }
@@ -171,15 +289,15 @@ export default function App() {
     const removed = plates.filter((p) => !nextSet.has(p));
     setPlates(newPlates);
 
-    const fbUser = fbUserRef.current;
-    if (fbUser && (added.length > 0 || removed.length > 0)) {
+    const currentFbUser = fbUserRef.current;
+    if (currentFbUser && (added.length > 0 || removed.length > 0)) {
       setCloudError('');
       void Promise.all([
-        ...added.map((p) => upsertPlateToFirestore(fbUser, p)),
-        ...removed.map((p) => deletePlateFromFirestore(fbUser, p)),
+        ...added.map((p) => upsertPlateToFirestore(currentFbUser, p)),
+        ...removed.map((p) => deletePlateFromFirestore(currentFbUser, p)),
       ]).catch(() => {
         setCloudError(
-          'Alteração de placas salva localmente, mas não foi possível sincronizar agora com o Firebase.'
+          'Alteração de placas salva neste aparelho, mas não foi possível sincronizar agora com o Firebase.'
         );
       });
     }
@@ -188,31 +306,10 @@ export default function App() {
   if (!authStatus) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center px-4 text-center">
-        {statusError ? (
-          <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 space-y-4">
-            <div className="mx-auto h-11 w-11 rounded-xl bg-red-50 text-red-700 flex items-center justify-center">
-              <Fuel className="h-5 w-5" />
-            </div>
-            <div className="space-y-1.5">
-              <h1 className="font-display text-lg font-semibold text-slate-900">
-                Não foi possível conectar ao servidor
-              </h1>
-              <p className="text-sm text-slate-600 leading-relaxed">{statusError}</p>
-            </div>
-            <button
-              type="button"
-              onClick={loadAuthStatus}
-              className="h-11 px-5 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              Tentar novamente
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-col items-center gap-3">
-            <Loader2 className="h-6 w-6 animate-spin text-slate-600" />
-            <span className="text-sm text-slate-600">Carregando sistema...</span>
-          </div>
-        )}
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="h-6 w-6 animate-spin text-slate-600" />
+          <span className="text-sm text-slate-600">Carregando sistema...</span>
+        </div>
       </div>
     );
   }

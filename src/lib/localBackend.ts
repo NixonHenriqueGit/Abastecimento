@@ -230,9 +230,50 @@ function loadStore(): LocalStoreData {
   }
 }
 
+const LOCAL_SYNC_CHANNEL = 'postocontrole_local_sync_v1';
+
+function notifyLocalSync(): void {
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const ch = new BroadcastChannel(LOCAL_SYNC_CHANNEL);
+      ch.postMessage({ updatedAt: Date.now() });
+      ch.close();
+    } catch {
+      // ignore broadcast errors
+    }
+  }
+}
+
+export function subscribeLocalSync(onUpdate: () => void): () => void {
+  const onStorage = (evt: StorageEvent) => {
+    if (evt.key === STORE_KEY) {
+      onUpdate();
+    }
+  };
+  window.addEventListener('storage', onStorage);
+
+  let channel: BroadcastChannel | null = null;
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      channel = new BroadcastChannel(LOCAL_SYNC_CHANNEL);
+      channel.onmessage = () => {
+        onUpdate();
+      };
+    } catch {
+      channel = null;
+    }
+  }
+
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    channel?.close();
+  };
+}
+
 function saveStore(data: LocalStoreData): void {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(data));
+    notifyLocalSync();
   } catch {
     throw new Error('Armazenamento do navegador cheio ou bloqueado.');
   }
@@ -519,8 +560,7 @@ export async function localAnalyzePhoto(): Promise<{ reading: OcrReading }> {
       detectedValue: null,
       rawText: '',
       confidence: 'low',
-      notes:
-        'Leitura automática indisponível no modo navegador (GitHub Pages). Confira os números manualmente.',
+      notes: 'Confira os valores digitados visualmente pela foto.',
     },
   };
 }
@@ -709,6 +749,6 @@ export async function localSendReceiptToWhatsApp(): Promise<{
   provider: 'evolution' | 'zapi';
 }> {
   throw new Error(
-    'Envio automático para WhatsApp não está disponível no GitHub Pages. Baixe o comprovante PNG e compartilhe no grupo.'
+    'Baixe o comprovante PNG ou copie a imagem e a descrição para enviar no grupo do WhatsApp.'
   );
 }

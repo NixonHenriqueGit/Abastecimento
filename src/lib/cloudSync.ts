@@ -7,6 +7,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -168,6 +169,294 @@ export async function fetchCloudOverview(user: User): Promise<CloudOverview> {
     platesCount,
     recordsCount,
     recentRecords,
+  };
+}
+
+export function subscribeToCloudOverview(
+  user: User,
+  onUpdate: (overview: CloudOverview) => void,
+  onError: (error: unknown) => void
+): () => void {
+  let cancelled = false;
+  let unsubPlates: (() => void) | null = null;
+  let unsubRecords: (() => void) | null = null;
+  let platesCount = 0;
+  let recordsCount = 0;
+  let recentRecords: CloudFuelRecordSummary[] = [];
+
+  const emit = () => {
+    if (cancelled) return;
+    onUpdate({
+      isAdminVerified: true,
+      platesCount,
+      recordsCount,
+      recentRecords,
+    });
+  };
+
+  void ensureAdminProfile(user)
+    .then((isAdminVerified) => {
+      if (cancelled) return;
+      if (!isAdminVerified) {
+        onUpdate({
+          isAdminVerified: false,
+          platesCount: 0,
+          recordsCount: 0,
+          recentRecords: [],
+        });
+        return;
+      }
+
+      const platesQuery = query(collection(db, 'plates'), limit(200));
+      unsubPlates = onSnapshot(
+        platesQuery,
+        (snap) => {
+          platesCount = snap.size;
+          emit();
+        },
+        (error) => {
+          try {
+            handleFirestoreError(error, OperationType.LIST, 'plates');
+          } catch (wrapped) {
+            onError(wrapped);
+          }
+        }
+      );
+
+      const recordsScope = query(
+        collection(db, 'records'),
+        where('ownerId', '==', user.uid),
+        limit(100)
+      );
+      unsubRecords = onSnapshot(
+        recordsScope,
+        (snap) => {
+          const next: CloudFuelRecordSummary[] = [];
+          snap.forEach((docSnap) => {
+            const data = docSnap.data() as Record<string, unknown>;
+            next.push({
+              id: String(data.id ?? docSnap.id),
+              code: String(data.code ?? '—'),
+              plate: String(data.plate ?? '—'),
+              driverName: String(data.driverName ?? 'Não informado'),
+              kmTyped: Number(data.kmTyped ?? 0),
+              litersTyped: Number(data.litersTyped ?? 0),
+              overallStatus:
+                data.overallStatus === 'conferido' ||
+                data.overallStatus === 'divergente' ||
+                data.overallStatus === 'revisao'
+                  ? data.overallStatus
+                  : 'revisao',
+              recordedAtIso: String(data.recordedAtIso ?? ''),
+              startTime: typeof data.startTime === 'string' ? data.startTime : undefined,
+              endTime: typeof data.endTime === 'string' ? data.endTime : undefined,
+            });
+          });
+          next.sort((a, b) => b.recordedAtIso.localeCompare(a.recordedAtIso));
+          recordsCount = snap.size;
+          recentRecords = next;
+          emit();
+        },
+        (error) => {
+          try {
+            handleFirestoreError(error, OperationType.LIST, 'records');
+          } catch (wrapped) {
+            onError(wrapped);
+          }
+        }
+      );
+    })
+    .catch((err) => {
+      if (!cancelled) onError(err);
+    });
+
+  return () => {
+    cancelled = true;
+    unsubPlates?.();
+    unsubRecords?.();
+  };
+}
+
+export interface CloudWorkspaceSnapshot {
+  isAdminVerified: boolean;
+  plates: string[];
+  records: FuelRecord[];
+  hasPlatesSnapshot: boolean;
+  hasRecordsSnapshot: boolean;
+}
+
+function docToFuelRecord(id: string, data: Record<string, unknown>): FuelRecord {
+  const kmTyped = Number(data.kmTyped ?? 0);
+  const kmDetected =
+    typeof data.kmDetected === 'number' && Number.isFinite(data.kmDetected)
+      ? data.kmDetected
+      : null;
+  const litersTyped = Number(data.litersTyped ?? 0);
+  const litersDetected =
+    typeof data.litersDetected === 'number' && Number.isFinite(data.litersDetected)
+      ? data.litersDetected
+      : null;
+
+  const kmStatus =
+    data.kmStatus === 'match' ||
+    data.kmStatus === 'mismatch' ||
+    data.kmStatus === 'unreadable' ||
+    data.kmStatus === 'pending'
+      ? data.kmStatus
+      : 'pending';
+
+  const litersStatus =
+    data.litersStatus === 'match' ||
+    data.litersStatus === 'mismatch' ||
+    data.litersStatus === 'unreadable' ||
+    data.litersStatus === 'pending'
+      ? data.litersStatus
+      : 'pending';
+
+  const overallStatus =
+    data.overallStatus === 'conferido' ||
+    data.overallStatus === 'divergente' ||
+    data.overallStatus === 'revisao'
+      ? data.overallStatus
+      : 'revisao';
+
+  return {
+    id: String(data.id ?? id),
+    code: String(data.code ?? '—'),
+    createdAt: String(data.recordedAtIso ?? ''),
+    plate: String(data.plate ?? '—'),
+    driverName: String(data.driverName ?? 'Não informado'),
+    operatorName: String(data.operatorName ?? 'Operador'),
+    operatorRole: data.operatorRole === 'admin' ? 'admin' : 'manobrista',
+    startTime: typeof data.startTime === 'string' ? data.startTime : null,
+    endTime: typeof data.endTime === 'string' ? data.endTime : null,
+    kmTyped,
+    kmDetected,
+    kmRawText: '',
+    kmConfidence: null,
+    kmNotes: '',
+    kmDiff: kmDetected !== null ? kmTyped - kmDetected : null,
+    kmStatus,
+    litersTyped,
+    litersDetected,
+    litersRawText: '',
+    litersConfidence: null,
+    litersNotes: '',
+    litersDiff:
+      litersDetected !== null
+        ? Number((litersTyped - litersDetected).toFixed(2))
+        : null,
+    litersStatus,
+    previousKm: null,
+    kmBelowPrevious: Boolean(data.kmBelowPrevious),
+    overallStatus,
+    observation: typeof data.observation === 'string' ? data.observation : '',
+    hasKmPhoto: Boolean(data.hasKmPhoto),
+    hasLitersPhoto: Boolean(data.hasLitersPhoto),
+    hasPlatePhoto: Boolean(data.hasPlatePhoto),
+  };
+}
+
+export function subscribeToCloudWorkspace(
+  user: User,
+  onUpdate: (snapshot: CloudWorkspaceSnapshot) => void,
+  onError: (error: unknown) => void
+): () => void {
+  let cancelled = false;
+  let unsubPlates: (() => void) | null = null;
+  let unsubRecords: (() => void) | null = null;
+  let plates: string[] = [];
+  let records: FuelRecord[] = [];
+  let hasPlatesSnapshot = false;
+  let hasRecordsSnapshot = false;
+
+  const emit = () => {
+    if (cancelled) return;
+    onUpdate({
+      isAdminVerified: true,
+      plates,
+      records,
+      hasPlatesSnapshot,
+      hasRecordsSnapshot,
+    });
+  };
+
+  void ensureAdminProfile(user)
+    .then((isAdminVerified) => {
+      if (cancelled) return;
+      if (!isAdminVerified) {
+        onUpdate({
+          isAdminVerified: false,
+          plates: [],
+          records: [],
+          hasPlatesSnapshot: false,
+          hasRecordsSnapshot: false,
+        });
+        return;
+      }
+
+      const platesQuery = query(collection(db, 'plates'), limit(200));
+      unsubPlates = onSnapshot(
+        platesQuery,
+        (snap) => {
+          const nextPlates: string[] = [];
+          snap.forEach((docSnap) => {
+            const data = docSnap.data() as Record<string, unknown>;
+            if (data.active !== false) {
+              const p = normalizePlate(String(data.plate ?? docSnap.id));
+              if (PLATE_REGEX.test(p)) nextPlates.push(p);
+            }
+          });
+          plates = Array.from(new Set(nextPlates)).sort();
+          hasPlatesSnapshot = true;
+          emit();
+        },
+        (error) => {
+          try {
+            handleFirestoreError(error, OperationType.LIST, 'plates');
+          } catch (wrapped) {
+            onError(wrapped);
+          }
+        }
+      );
+
+      const recordsScope = query(
+        collection(db, 'records'),
+        where('ownerId', '==', user.uid),
+        limit(200)
+      );
+      unsubRecords = onSnapshot(
+        recordsScope,
+        (snap) => {
+          const nextRecords: FuelRecord[] = [];
+          snap.forEach((docSnap) => {
+            const data = docSnap.data() as Record<string, unknown>;
+            nextRecords.push(docToFuelRecord(docSnap.id, data));
+          });
+          nextRecords.sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+          records = nextRecords;
+          hasRecordsSnapshot = true;
+          emit();
+        },
+        (error) => {
+          try {
+            handleFirestoreError(error, OperationType.LIST, 'records');
+          } catch (wrapped) {
+            onError(wrapped);
+          }
+        }
+      );
+    })
+    .catch((err) => {
+      if (!cancelled) onError(err);
+    });
+
+  return () => {
+    cancelled = true;
+    unsubPlates?.();
+    unsubRecords?.();
   };
 }
 

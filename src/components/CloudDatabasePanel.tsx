@@ -14,6 +14,7 @@ import { formatPlateDisplay } from '../../shared/plates.ts';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
   fetchCloudOverview,
+  subscribeToCloudOverview,
   syncFleetToFirestore,
 } from '../lib/cloudSync.ts';
 import type { CloudOverview } from '../lib/cloudSync.ts';
@@ -84,10 +85,26 @@ export function CloudDatabasePanel({ plates, records }: CloudDatabasePanelProps)
     if (!authReady) return;
     if (!fbUser) {
       setOverview(null);
+      setLoading(false);
       return;
     }
-    void loadOverview(fbUser);
-  }, [authReady, fbUser, loadOverview]);
+
+    setLoading(true);
+    setError('');
+    const unsubscribe = subscribeToCloudOverview(
+      fbUser,
+      (data) => {
+        setOverview(data);
+        setLoading(false);
+      },
+      (err) => {
+        setError(formatCloudError(err));
+        setLoading(false);
+      }
+    );
+
+    return unsubscribe;
+  }, [authReady, fbUser]);
 
   async function handleConnectGoogle() {
     setError('');
@@ -249,7 +266,7 @@ export function CloudDatabasePanel({ plates, records }: CloudDatabasePanelProps)
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-xs text-slate-500">
-            Os dados dos abastecimentos e placas são gravados em Firestore; as fotos permanecem no servidor para manter o banco leve e rápido.
+            Os dados dos abastecimentos e placas sincronizam em tempo real pelo Firebase Firestore; as fotos ficam salvas no aparelho onde foram tiradas para manter o banco leve e rápido.
           </p>
           <button
             type="button"
